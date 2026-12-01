@@ -1,0 +1,6 @@
+{
+  "appName": "Orquestra",
+  "nav": { "stock": "Estoque", "movements": "Movimentações", "lots": "Lote & Validade", "nfe": "NF-e", "pdv": "PDV", "purchasing": "Compras", "inventory": "Inventário", "alerts": "Alertas", "reports": "Relatórios", "forecast": "Previsão" },
+  "stock": { "atual": "Atual", "reservado": "Reservado", "disponivel": "Disponível", "emTransito": "Em trânsito", "bloqueado": "Bloqueado" },
+  "common": { "save": "Salvar", "cancel": "Cancelar", "search": "Buscar", "loading": "Carregando…", "empty": "Sem dados" }
+}

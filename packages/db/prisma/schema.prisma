@@ -1,0 +1,338 @@
+// Prisma schema — PostgreSQL. Fase 1 (modelo de dados). Invariantes reforçados no app + triggers SQL (migration).
+// Dinheiro/quantidade: Decimal (sem float). Append-only ledger. Multi-tenant. LGPD. Fonte: REQUISITOS-ESTOQUE.md.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Multi-tenant ----------
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  cnpj      String?
+  regime    String?  // simples_nacional|lucro_presumido|lucro_real|mei|unknown (capturado)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  stores    Store[]
+  skus      Sku[]
+  @@map("tenants")
+}
+
+model Store {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  active    Boolean  @default(true)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  warehouses Warehouse[]
+  @@index([tenantId])
+  @@map("stores")
+}
+
+model Warehouse {
+  id        String   @id @default(cuid())
+  tenantId  String
+  storeId   String?
+  name      String
+  active    Boolean  @default(true)
+  store     Store?   @relation(fields: [storeId], references: [id])
+  @@index([tenantId])
+  @@map("warehouses")
+}
+
+// ---------- RBAC ----------
+model User {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String
+  active    Boolean  @default(true)
+  roles     Role[]   @default([])
+  storeScope String[] @default([]) // vazio = todas
+  createdAt DateTime @default(now())
+  @@unique([tenantId, email])
+  @@map("users")
+}
+
+enum Role {
+  admin
+  gerente
+  almoxarife
+  comprador
+  operador
+  aprovador
+  visualizador
+}
+
+// ---------- Catálogo ----------
+model Sku {
+  id           String   @id @default(cuid())
+  tenantId     String
+  code         String
+  ean          String?
+  supplierCode String?
+  name         String
+  description  String?
+  category     String?
+  brand        String?
+  manufacturer String?
+  ncm          String?
+  cfop         String?
+  cest         String?
+  origin       String?
+  unit         String   @default("un")
+  baseUnit     String   @default("un")
+  packaging    Json     @default("[]")
+  cost         Decimal  @db.Decimal(18, 4)
+  price        Decimal  @db.Decimal(18, 4)
+  margin       Decimal? @db.Decimal(12, 4)
+  minStock     Decimal  @default(0) @db.Decimal(18, 6)
+  maxStock     Decimal  @default(0) @db.Decimal(18, 6)
+  reorderPoint Decimal  @default(0) @db.Decimal(18, 6)
+  reorderQty   Decimal? @db.Decimal(18, 6)
+  lotTracked   Boolean  @default(false)
+  perishable   Boolean  @default(false)
+  photoUrl     String?
+  status       String   @default("active")
+  tenant       Tenant   @relation(fields: [tenantId], references: [id])
+  @@unique([tenantId, code])
+  @@index([tenantId, ean])
+  @@map("skus")
+}
+
+model Supplier {
+  id           String  @id @default(cuid())
+  tenantId     String
+  name         String
+  cnpj         String?
+  active       Boolean @default(true)
+  leadTimeDays Int     @default(0)
+  minOrder     Decimal? @db.Decimal(18, 6)
+  minOrderValue Decimal? @db.Decimal(18, 4)
+  paymentTermsDays Int?
+  fillRate     Decimal? @db.Decimal(5, 4)
+  avgLeadTimeDays Decimal? @db.Decimal(12, 4)
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+model SupplierSku {
+  id           String  @id @default(cuid())
+  tenantId     String
+  skuId        String
+  supplierId   String
+  supplierCode String?
+  ean          String?
+  packageFactor Decimal @default(1) @db.Decimal(18, 6)
+  price        Decimal @db.Decimal(18, 4)
+  leadTimeDays Int?
+  minOrder     Decimal? @db.Decimal(18, 6)
+  priceList    String?
+  priceListVersion String?
+  @@unique([supplierId, skuId, priceList])
+  @@map("supplier_skus")
+}
+
+// ---------- Lote ----------
+model Batch {
+  id               String   @id @default(cuid())
+  tenantId         String
+  skuId            String
+  storeId          String
+  warehouseId      String
+  code             String
+  manufacturedAt   DateTime?
+  expiresAt        DateTime?
+  receivedAt       DateTime @default(now())
+  blocked          Boolean  @default(false)
+  blockReason      String?
+  recall           Boolean  @default(false)
+  supplierId       String?
+  supplierBatchCode String?
+  nfeKey           String?
+  @@index([tenantId, skuId, warehouseId, expiresAt])
+  @@unique([tenantId, skuId, warehouseId, code])
+  @@map("batches")
+}
+
+// ---------- Ledger append-only (nunca UPDATE/DELETE; saldo = soma) ----------
+model Movement {
+  id             String   @id @default(cuid())
+  tenantId       String
+  kind           String
+  direction      String   // in|out
+  skuId          String
+  storeId        String
+  warehouseId    String
+  lotId          String?
+  qty            Decimal  @db.Decimal(18, 6)
+  unit           String   @default("un")
+  packagingFactor Decimal @default(1) @db.Decimal(18, 6)
+  baseQty        Decimal  @db.Decimal(18, 6)
+  cost           Decimal? @db.Decimal(18, 4)
+  totalCost      Decimal? @db.Decimal(18, 4)
+  reason         String?
+  document       String?
+  responsible    String
+  actorId        String
+  occurredAt     DateTime
+  createdAt      DateTime @default(now())
+  idempotencyKey String
+  transferId     String?
+  counterpart    Json?
+  meta           Json?
+  @@unique([tenantId, idempotencyKey]) // idempotência
+  @@index([tenantId, skuId, storeId, warehouseId, lotId])
+  @@index([tenantId, kind, occurredAt])
+  @@map("movements")
+}
+
+// saldo materializado (cache derivável da soma do ledger; pode ser reconstruído)
+model StockBalance {
+  id          String  @id @default(cuid())
+  tenantId    String
+  skuId       String
+  storeId     String
+  warehouseId String
+  lotId       String?
+  atual       Decimal @default(0) @db.Decimal(18, 6)
+  reservado   Decimal @default(0) @db.Decimal(18, 6)
+  bloqueado   Decimal @default(0) @db.Decimal(18, 6)
+  emTransito  Decimal @default(0) @db.Decimal(18, 6)
+  updatedAt   DateTime @updatedAt
+  @@unique([tenantId, skuId, storeId, warehouseId, lotId])
+  @@map("stock_balances")
+}
+
+model Reservation {
+  id        String   @id @default(cuid())
+  tenantId  String
+  key       Json
+  qty       Decimal  @db.Decimal(18, 6)
+  ref       String?
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+  @@map("reservations")
+}
+
+// ---------- Compras ----------
+model PurchaseOrder {
+  id          String   @id @default(cuid())
+  tenantId    String
+  supplierId  String
+  storeId     String
+  warehouseId String
+  status      String   @default("draft")
+  leadTimeDays Int?
+  minOrder    Decimal? @db.Decimal(18, 6)
+  createdBy   String
+  createdAt   DateTime @default(now())
+  notes       String?
+  items       PurchaseOrderItem[]
+  @@index([tenantId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id            String  @id @default(cuid())
+  poId          String
+  skuId         String
+  orderedQtyBase Decimal @db.Decimal(18, 6)
+  receivedQtyBase Decimal @default(0) @db.Decimal(18, 6)
+  expectedPriceBase Decimal? @db.Decimal(18, 4)
+  supplierCode  String?
+  po            PurchaseOrder @relation(fields: [poId], references: [id])
+  @@map("purchase_order_items")
+}
+
+// ---------- NF-e (captura, não emissão) ----------
+model Nfe {
+  id        String   @id @default(cuid())
+  tenantId  String
+  key       String?  // chave 44
+  nNF       String?
+  serie     String?
+  emitCnpj  String?
+  emitName  String?
+  dhEmi     DateTime?
+  totalVNF  Decimal? @db.Decimal(18, 4)
+  rawXml    String   // original (auditoria)
+  reconciliation Json?
+  createdAt DateTime @default(now())
+  @@unique([tenantId, key])
+  @@map("nfes")
+}
+
+// ---------- Inventário ----------
+model InventoryCount {
+  id        String   @id @default(cuid())
+  tenantId  String
+  storeId   String
+  warehouseId String
+  type      String   @default("total")
+  status    String   @default("open")
+  openedAt  DateTime @default(now())
+  closedAt  DateTime?
+  openedBy  String
+  blocked   Boolean  @default(false)
+  lines     Json     @default("[]")
+  @@map("inventory_counts")
+}
+
+// ---------- Aprovações + auditoria ----------
+model Approval {
+  id         String   @id @default(cuid())
+  tenantId   String
+  kind       String
+  entityId   String
+  requestedBy String
+  requestedAt DateTime @default(now())
+  status     String   @default("pending")
+  approvedBy String?
+  decidedAt  DateTime?
+  reason     String?
+  @@index([tenantId, status])
+  @@map("approvals")
+}
+
+model AuditEvent {
+  id        String   @id @default(cuid())
+  tenantId  String
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  at        DateTime @default(now())
+  ip        String?
+  meta      Json?
+  @@index([tenantId, entity, entityId])
+  @@index([tenantId, at])
+  @@map("audit_events")
+}
+
+// ---------- Webhooks + API keys ----------
+model WebhookSubscription {
+  id        String   @id @default(cuid())
+  tenantId  String
+  url       String
+  events    String[] @default([])
+  secret    String   // HMAC; segredo fora do código; rotação
+  active    Boolean  @default(true)
+  @@map("webhook_subscriptions")
+}
+
+model ApiKey {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  hash      String   // hash da key; nunca armazenar em claro
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  @@map("api_keys")
+}

@@ -1,0 +1,22 @@
+{
+    "name":  "orquestra",
+    "private":  true,
+    "version":  "0.1.0",
+    "description":  "SaaS de gestão de estoque para mercados (Brasil). Fonte única de verdade: REQUISITOS-ESTOQUE.md. Pipeline de prompts: PROMPTS-DESENVOLVIMENTO.md.",
+    "type":  "module",
+    "packageManager":  "pnpm@12.11.2",
+    "engines":  {
+                    "node":  "\u003e=20"
+                },
+    "scripts":  {
+                    "test":  "vitest run",
+                    "test:watch":  "vitest",
+                    "typecheck":  "tsc -b",
+                    "build":  "pnpm -r --filter \"./packages/*\" build \u0026\u0026 pnpm --filter @orquestra/web build",
+                    "lint":  "echo \u0027TODO: eslint (pendência)\u0027"
+                },
+    "devDependencies":  {
+                            "typescript":  "^5.7.2",
+                            "vitest":  "^3.0.5"
+                        }
+}

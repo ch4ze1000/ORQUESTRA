@@ -1,0 +1,11 @@
+node_modules
+dist
+.next
+out
+.turbo
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+prisma/*.db
+coverage
