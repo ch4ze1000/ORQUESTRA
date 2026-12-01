@@ -5,7 +5,7 @@
     "type":  "module",
     "scripts":  {
                     "dev":  "next dev",
-                    "build":  "pnpm --filter @orquestra/schemas build \u0026\u0026 pnpm --filter @orquestra/core build \u0026\u0026 next build",
+                    "build":  "pnpm --filter @orquestra/schemas build \u0026\u0026 pnpm --filter @orquestra/core build \u0026\u0026 pnpm --filter @orquestra/db prisma:generate \u0026\u0026 next build",
                     "start":  "next start",
                     "typecheck":  "tsc -p tsconfig.json --noEmit"
                 },

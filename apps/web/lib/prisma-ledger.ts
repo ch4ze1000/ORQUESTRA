@@ -15,13 +15,14 @@ type Tx = Prisma.TransactionClient;
 
 function lotFilter(lotId: string | null | undefined): { equals: string | null } { return { equals: lotId ?? null }; }
 
-async function currentAtual(tx: Tx, k: { tenantId: string; skuId: string; storeId: string; warehouseId: string; lotId: string | null }): Promise<Prisma.Decimal> {
+// retorna string decimal (sem float); NÃO depende de `Prisma.Decimal` (não existe em todos os builds do Prisma Client)
+async function currentAtual(tx: Tx, k: { tenantId: string; skuId: string; storeId: string; warehouseId: string; lotId: string | null }): Promise<string> {
   const rows = await tx.$queryRaw<{ atual: string }[]>`
     SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN "baseQty" ELSE -"baseQty" END), 0)::text AS atual
     FROM movements
     WHERE "tenantId" = ${k.tenantId} AND "skuId" = ${k.skuId} AND "storeId" = ${k.storeId} AND "warehouseId" = ${k.warehouseId}
       AND "lotId" IS NOT DISTINCT FROM ${k.lotId}`;
-  return D(rows[0]?.atual ?? '0') as unknown as Prisma.Decimal;
+  return rows[0]?.atual ?? '0';
 }
 
 const OUT_KINDS = new Set(['sale_out','loss_breakage','loss_expired','loss_theft','loss_other','supplier_return_out','transfer_out','internal_consumption','adjust_out']);
@@ -50,7 +51,7 @@ export async function prismaApplyMovement(prisma: PrismaClient, input: ApplyMove
 
     // ---- invariante: nunca saldo negativo indevido + lote bloqueado ----
     if (direction === 'out') {
-      const atual = D((await currentAtual(tx, key)).toString());
+      const atual = D(await currentAtual(tx, key));
       if (atual.minus(baseQty).isNegative() && !input.allowNegative) throw new Error(`saldo insuficiente: atual=${atual.toString()} < saída=${baseQty.toString()}`);
       if (lotId) {
         const batch = await tx.batch.findFirst({ where: { tenantId, id: lotId } });
