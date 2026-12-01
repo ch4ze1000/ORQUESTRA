@@ -1,5 +1,5 @@
 import { ApplyMovementSchema } from '@orquestra/schemas';
-import { getLedger } from '../../../../lib/ledger';
+import { applyMovement } from '../../../../lib/ledger';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const parsed = ApplyMovementSchema.safeParse(json);
   if (!parsed.success) return Response.json({ error: 'validação', issues: parsed.error.issues }, { status: 422 });
   try {
-    const mov = getLedger().apply({ ...parsed.data, packagingFactor: parsed.data.packagingFactor, cost: parsed.data.cost });
+    const mov = await applyMovement({ ...parsed.data, packagingFactor: parsed.data.packagingFactor, cost: parsed.data.cost });
     return Response.json({ movement: mov }, { status: 201 });
   } catch (err) {
     const name = (err as Error).name;
